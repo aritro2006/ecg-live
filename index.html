@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live ECG & Vitals Dashboard</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a; /* Dark theme */
+            color: #f8fafc;
+            margin: 0;
+            padding: 2rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        h1 { margin-bottom: 2rem; }
+        .vitals-container {
+            display: flex;
+            gap: 2rem;
+            margin-bottom: 2rem;
+            width: 100%;
+            max-width: 800px;
+        }
+        .vital-card {
+            background-color: #1e293b;
+            padding: 2rem;
+            border-radius: 12px;
+            flex: 1;
+            text-align: center;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+        }
+        .vital-label {
+            font-size: 1.2rem;
+            color: #94a3b8;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .vital-value {
+            font-size: 3.5rem;
+            font-weight: 800;
+            margin-top: 0.5rem;
+        }
+        .bpm-color { color: #ef4444; } /* Red */
+        .spo2-color { color: #3b82f6; } /* Blue */
+        
+        .chart-container {
+            background-color: #1e293b;
+            padding: 1rem;
+            border-radius: 12px;
+            width: 100%;
+            max-width: 800px;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Biometric Telemetry Hub</h1>
+
+    <div class="vitals-container">
+        <div class="vital-card">
+            <div class="vital-label">Heart Rate</div>
+            <div class="vital-value bpm-color"><span id="bpm-display">--</span> <span style="font-size: 1.5rem">bpm</span></div>
+        </div>
+        <div class="vital-card">
+            <div class="vital-label">Blood Oxygen</div>
+            <div class="vital-value spo2-color"><span id="spo2-display">--</span> <span style="font-size: 1.5rem">%</span></div>
+        </div>
+    </div>
+
+    <div class="chart-container">
+        <canvas id="ecgChart"></canvas>
+    </div>
+
+    <script type="module">
+        // Import Firebase modules via CDN
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+        import { getDatabase, ref, onValue } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
+
+        // --- REPLACE THESE WITH YOUR FIREBASE CREDENTIALS ---
+        const firebaseConfig = {
+            apiKey: "AIzaSyARK5sLwqZWDVOP1V4qVmpXtyJe2q77zRo", // Your API Key
+            databaseURL: "https://idp-ecg-default-rtdb.firebaseio.com", // Your Database URL
+        };
+
+        // Initialize Firebase
+        const app = initializeApp(firebaseConfig);
+        const db = getDatabase(app);
+
+        // --- Initialize Chart.js ---
+        const ctx = document.getElementById('ecgChart').getContext('2d');
+        const ecgChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: Array.from({length: 100}, (_, i) => i), // 100 data points on X axis
+                datasets: [{
+                    label: 'ECG Signal',
+                    data: Array(100).fill(0), // Start with flatline
+                    borderColor: '#10b981', // Green wave
+                    borderWidth: 2,
+                    tension: 0.4, // Smooths out the lines
+                    pointRadius: 0 // Hides the dots on the line
+                }]
+            },
+            options: {
+                responsive: true,
+                animation: { duration: 0 }, // Disable animation for faster live updates
+                scales: {
+                    x: { display: false }, // Hide X axis labels
+                    y: { 
+                        display: true,
+                        grid: { color: '#334155' }
+                    }
+                },
+                plugins: { legend: { display: false } }
+            }
+        });
+
+        // --- Listen for Live Data from Firebase ---
+        // We point the listener directly to where the ESP32 is saving the data
+        const vitalsRef = ref(db, 'vitals_feed');
+        
+        onValue(vitalsRef, (snapshot) => {
+            const data = snapshot.val();
+            
+            if (data) {
+                // 1. Update the big numbers (grab the last number in the arrays)
+                const bpmArray = data.bpm_avg || [];
+                const spo2Array = data.spo2 || [];
+                
+                if (bpmArray.length > 0) {
+                    document.getElementById('bpm-display').innerText = bpmArray[bpmArray.length - 1];
+                }
+                if (spo2Array.length > 0) {
+                    document.getElementById('spo2-display').innerText = spo2Array[spo2Array.length - 1];
+                }
+
+                // 2. Update the ECG Graph
+                if (data.ecg_wave) {
+                    ecgChart.data.datasets[0].data = data.ecg_wave;
+                    ecgChart.update();
+                }
+            }
+        });
+    </script>
+</body>
+</html>
